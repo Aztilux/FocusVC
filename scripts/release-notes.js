@@ -34,8 +34,7 @@ function renderReleaseNotes({version, previousTag, warning, commits}) {
   assert(compareVersions(version, previousTag.slice(1)) > 0, "New release must follow the previous version");
   const tag = `v${version}`;
   const assets = `${github}/releases/download/${tag}`;
-  // The generated root-only sync commit is release machinery, not a change
-  // to the plugin. Keep all other commits, including direct pushes to main.
+  // Exclude the historical root-sync bot commits, which are no longer generated.
   const changes = commits.filter(commit => !(commit.author === "github-actions[bot]" && /^Update root installation script to v\d+\.\d+\.\d+$/.test(commit.subject)));
   const log = changes.map(({sha, subject}) => {
     assert.match(sha, gitHash);
@@ -59,7 +58,7 @@ function renderReleaseNotes({version, previousTag, warning, commits}) {
     "```text",
     installUrl,
     "```",
-    "The root installation script updates automatically after this release is published. If you need this exact version, use method C.",
+    "The root JS is the installable script. Wait for the release workflow to finish before installing a just-pushed version. For this exact version, use method C.",
     "",
     `**C. Install Plugin from File.** [Download focusVC.js](${assets}/focusVC.js) from this release and select it in Sunbird.`,
     "",

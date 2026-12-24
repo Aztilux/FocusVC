@@ -14,19 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify the root installation script
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $js = Get-Content focusVC.js -Raw
-          if ($js -notmatch '(?m)^// @version (\d+\.\d+\.\d+)\r?$') { throw 'Missing released version' }
-          $tag = "v$($Matches[1])"
-          gh release download $tag --repo Aztilux/FocusVC --pattern focusVC.js --pattern focusVC.dll --pattern external.json --dir published-root
-          if ($LASTEXITCODE) { throw 'Could not download the release' }
-          node verify-release.js published-root focusVC.js
-          if ($LASTEXITCODE) { throw 'Root installation script differs from the release' }
       - name: Compile, test and package
-        run: ./build.ps1 -LLVM 'C:\Program Files\LLVM\bin'
+        run: ./build.ps1 -LLVM 'C:\Program Files\LLVM\bin' -Verify
       - uses: actions/upload-artifact@v4
         with:
           name: focusVC
@@ -58,7 +47,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          node verify-release.js dist
+          node verify-release.js dist focusVC.js native/focusVC.dll
           version=$(jq -er '.[0].version' dist/external.json)
           tag="v$version"
           latest=$(gh release view --json tagName --jq .tagName)
@@ -68,12 +57,12 @@ jobs:
               echo "::error::Release $tag is still a draft; review it before publishing again."
               exit 1
             fi
-            # Compare the inputs, not a local rebuild's compiler-dependent binary.
-            if ! git diff --quiet "$tag" "$GITHUB_SHA" -- src/focusVC.js native/voice.c native/kernel32.def native/winmm.def build.ps1 package.ps1; then
-              echo "::error::Release $tag already exists with different build inputs. Bump @version in src/focusVC.js before publishing."
+            gh release download "$tag" --pattern focusVC.js --pattern focusVC.dll --pattern external.json --dir published
+            if ! node verify-release.js published focusVC.js native/focusVC.dll || ! git diff --quiet "$tag" "$GITHUB_SHA" -- native/voice.c native/kernel32.def native/winmm.def; then
+              echo "::error::Release $tag already exists with different plugin files or native source. Bump @version in focusVC.js and run ./package.ps1 (or ./build.ps1 -UpdateNative)."
               exit 1
             fi
-            echo "Release $tag already exists and its build inputs are unchanged. Nothing to publish."
+            echo "Release $tag already exists and the plugin is unchanged. Nothing to publish."
           else
             if git show-ref --verify --quiet "refs/tags/$tag"; then
               echo "::error::Tag $tag exists without a published release. Review it before continuing."
@@ -87,28 +76,3 @@ jobs:
               "dist/external.json#external.json (repository index)" \
               "dist/focusVC-$version-Windows-x64.zip#focusVC-$version-Windows-x64.zip (manual package)"
           fi
-      - name: Update the root installation script
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag=$(gh release view --json tagName --jq .tagName)
-          gh release download "$tag" --pattern focusVC.js --pattern focusVC.dll --pattern external.json --dir published
-          node verify-release.js published
-
-          # Publish only the already released JS, on top of the current main.
-          # Never force-push or rewrite another user's commits.
-          git fetch origin refs/heads/main:refs/remotes/origin/main
-          git checkout -B main origin/main
-          cp published/focusVC.js focusVC.js
-          node verify-release.js published focusVC.js
-          if git diff --quiet -- focusVC.js; then
-            echo "Root installation script is already up to date."
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- focusVC.js
-          git commit -m "Update root installation script to $tag"
-          git push origin HEAD:main

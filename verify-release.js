@@ -21,6 +21,20 @@ function compareVersions(a, b) {
   for (let i=0; i<3; i++) if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
   return 0;
 }
+// Text inputs to the versioned native engine. Normalize checkout line endings
+// so the fingerprint is independent of Git's Windows checkout settings.
+function nativeSourceHash(root = __dirname) {
+  const hash = crypto.createHash("sha256");
+  for (const file of ["native/voice.c", "native/kernel32.def", "native/winmm.def"]) {
+    hash.update(file + "\0");
+    hash.update(fs.readFileSync(path.join(root,file),"utf8").replace(/\r\n/g,"\n"));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+function verifyNativeSource(root = __dirname) {
+  assert.equal(fs.readFileSync(path.join(root,"native","source.sha256"),"utf8").trim(),nativeSourceHash(root),"Native source has changed: run build.ps1 -UpdateNative and commit the DLL and source fingerprint");
+}
 function verifyScript(script) {
   const version = versionOf(script);
   const hashes = [...script.matchAll(/const sha256 = "([a-f0-9]{64})";/g)];
@@ -29,7 +43,7 @@ function verifyScript(script) {
   assert(!/__DLL_HASH__|__VERSION__/.test(script), "Unexpanded release template");
   const base = "https://github.com/Aztilux/FocusVC/releases/download/v";
   // The already-published 0.3.4 JS has a literal URL. New builds use the
-  // packaged version constant for both the URL and diagnostics.
+  // runtime version constant for both the URL and diagnostics.
   if (script.includes('const version = "')) {
     assert(script.includes(`const version = "${version}";`), "Runtime version differs from metadata");
     assert(script.includes(`p.native.load("${base}" + version + "/focusVC.dll", sha256)`), "Wrong native URL");
@@ -56,9 +70,19 @@ function verifyRelease(directory) {
   return {version, hash, script};
 }
 if (require.main === module) {
-  const [directory, installCopy] = process.argv.slice(2);
+  const [directory, installCopy, nativeCopy] = process.argv.slice(2);
+  if (directory === "--native-source-hash") {
+    console.log(nativeSourceHash());
+    process.exit(0);
+  }
+  if (directory === "--verify-native-source") {
+    verifyNativeSource();
+    console.log("OK: native source fingerprint");
+    process.exit(0);
+  }
   const release = verifyRelease(directory || path.join(__dirname, "build", "release"));
   if (installCopy) assert(fs.readFileSync(installCopy).equals(fs.readFileSync(path.join(directory,"focusVC.js"))), "Root install script must match the released JS byte for byte");
+  if (nativeCopy) assert(fs.readFileSync(nativeCopy).equals(fs.readFileSync(path.join(directory,"focusVC.dll"))), "Repository DLL must match the released DLL byte for byte");
   console.log(`OK: focusVC ${release.version}, release metadata and both SHA-256 digests verified`);
 }
-module.exports = {verifyRelease, verifyScript, versionOf, compareVersions};
+module.exports = {verifyRelease, verifyScript, versionOf, compareVersions, nativeSourceHash, verifyNativeSource};

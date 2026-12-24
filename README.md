@@ -51,6 +51,8 @@ Download `focusVC.js` from the [latest release](https://github.com/Aztilux/Focus
 
 After installing, enable **focusVC** and review the native code permission prompt. You only need to import the JS; Sunbird downloads the matching `focusVC.dll`, checks its SHA-256 and caches it automatically. If native permission is denied, focusVC stays inactive.
 
+If installing from the root URL immediately after a new version is pushed, wait for the release workflow to finish so its matching DLL is available.
+
 ## Usage
 
 1. Join a voice call.
@@ -76,13 +78,21 @@ If the problem persists, [open an issue](https://github.com/Aztilux/FocusVC/issu
 
 ## Building from source
 
-If you prefer to build the DLL yourself, you'll need Windows x64, LLVM (clang and lld), Node.js and PowerShell. Clone the repository and run:
+The root `focusVC.js` is the plugin's source and installation script. The matching compiled DLL is checked into `native/focusVC.dll`.
+
+To package the plugin, install Node.js and run the following from PowerShell:
+
+```powershell
+./package.ps1
+```
+
+To compile and test the native engine, you'll also need Windows x64 and LLVM (clang and lld):
 
 ```powershell
 ./build.ps1
 ```
 
-The build compiles the native engine, runs tests and creates the installable files in `build/release/`. Plugin development happens in `src/focusVC.js` and `native/voice.c`; the root `focusVC.js` is the published installation script.
+The build compiles and tests the native engine, then packages the committed DLL and root JS in `build/release/`. To replace the committed DLL after making native changes, bump the version in `focusVC.js` and run `./build.ps1 -UpdateNative`.
 
 See [RELEASING.md](RELEASING.md) for versioning and the release workflow.
 
