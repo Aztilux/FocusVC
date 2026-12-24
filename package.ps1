@@ -39,4 +39,6 @@ $entry = [ordered]@{
 node.exe test.js --release-dir $dist
 if ($LASTEXITCODE) { throw 'Plugin tests failed' }
 
-Compress-Archive -LiteralPath "$package/native","$package/plugins","README.md" -DestinationPath "$dist/focusVC-$version-Windows-x64.zip" -Force
+$archive = "$dist/focusVC-$version-Windows-x64.zip"
+Compress-Archive -LiteralPath "$package/native","$package/plugins","README.md" -DestinationPath $archive -Force
+& "$PSScriptRoot/tests/verify-archive.ps1" -Archive $archive -Script $js -Dll "$dist/focusVC.dll" -Readme "$PSScriptRoot/README.md"

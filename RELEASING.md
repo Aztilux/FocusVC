@@ -35,6 +35,32 @@ When you change `native/voice.c`, `native/kernel32.def` or `native/winmm.def`:
 
 Running `./build.ps1` without `-UpdateNative` compiles and tests the native source but does not replace the versioned DLL. This avoids changing the release hash just because a different compiler was used.
 
+## Test before publishing
+
+Run the fast, dependency-free suite without generating release files:
+
+```powershell
+node --test tests/plugin.test.js tests/release.test.js
+```
+
+Then verify the real release package and native tests (Windows x64, clang and lld):
+
+```powershell
+./build.ps1 -Verify
+```
+
+The JS tests run the real plugin in a simulated Sunbird host and exercise loading, focus changes, restoring volume, errors and unload. Release tests verify version consistency, tamper detection and release notes. The native executable tests the actual C logic without a running client. An optional binary signature check runs when a local Phoenix build is available (or specify `node test.js <path-to-Discord.exe>`).
+
+Before publishing, smoke-test the supported Phoenix version in an actual call:
+
+- Import only the JS, allow native code and enable focusVC. Confirm **Check audio** reports ready after joining.
+- Click a voice participant; ensure only other voices in that call are attenuated, the icon appears on that participant, and opening their DM/server profile does not activate focus.
+- Change another participant's normal volume and join/leave the call while focused. Close the profile or use **Ctrl + Alt + F**; verify the latest usual volumes are restored.
+- Test focus with sound disabled, then switch accounts or disable the plugin while focused and verify restoration.
+- Deny native permission and confirm the warning is clear; re-enable permission and reload the plugin.
+
+The live audio and UI smoke test cannot be replaced by mocked or binary-signature tests.
+
 ## What GitHub Actions does
 
 - Build and test on pushes to `main`, pull requests and manual runs. Verify the root JS, committed DLL, source fingerprint and generated manifest without modifying source files.

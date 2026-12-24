@@ -71,8 +71,8 @@ jobs:
             node scripts/release-notes.js dist "$latest" "$GITHUB_SHA" > release-notes.md
             gh release create "$tag" --target "$GITHUB_SHA" --latest \
               --title "focusVC $tag" --notes-file release-notes.md \
-              "dist/focusVC.js#focusVC.js (import this file)" \
-              "dist/focusVC.dll#focusVC.dll (native engine)" \
-              "dist/external.json#external.json (repository index)" \
-              "dist/focusVC-$version-Windows-x64.zip#focusVC-$version-Windows-x64.zip (manual package)"
+              "dist/focusVC.js" \
+              "dist/focusVC.dll" \
+              "dist/external.json" \
+              "dist/focusVC-$version-Windows-x64.zip"
           fi

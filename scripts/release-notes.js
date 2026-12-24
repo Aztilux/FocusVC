@@ -45,7 +45,7 @@ function renderReleaseNotes({version, previousTag, warning, commits}) {
     "## Install / update",
     "",
     "> [!IMPORTANT]",
-    `> ${markdown(warning)} Windows x64 only. This is a vibe-coded, experimental plugin that loads native code inside Discord. Use at your own risk; only approve native code permission if you trust it.`,
+    `> ${markdown(warning)} Windows x64 only.`,
     "",
     "Choose one method in **Settings → Sunbird**:",
     "",

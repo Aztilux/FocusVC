@@ -84,8 +84,69 @@ static void fakePush(void *dest,void *child) {
     CHECK(((Element *)child)->fields[0]==123);
     pushes++;
 }
+// A small mapped-image fixture: independently known FNV-1a of "hello".
+// Verify the guard rejects incompatible builds before hooks are installed.
+static void testSignatureGuard(void) {
+    u8 image[256]={0};
+    Site site={160,5,0x4f9f2cabu};
+    CHECK(!matches(0,123,256,&site,1));
+    CHECK(!matches(image,123,256,&site,1));
+    image[0]='M'; image[1]='Z'; image[60]=64;
+    image[64]='P'; image[65]='E'; image[72]=123;
+    image[145]=1; // SizeOfImage = 256, little-endian.
+    for (usize i=0;i<5;i++) image[160+i]="hello"[i];
+    CHECK(matches(image,123,256,&site,1));
+    CHECK(!matches(image,124,256,&site,1));
+    CHECK(!matches(image,123,255,&site,1));
+    image[160]='H';
+    CHECK(!matches(image,123,256,&site,1));
+    image[160]='h';
+    site.rva=254;
+    CHECK(!matches(image,123,256,&site,1));
+}
+// Use a controlled clock for expiry boundaries. A different user cannot
+// consume the gesture, and the intended user cannot consume it twice.
+static void testVoiceArm(void) {
+    usize id=parse(a,18), otherId=parse(b,18);
+    armVoice(id,1000);
+    CHECK(!takeVoice(otherId,1100));
+    CHECK(takeVoice(id,2500));
+    CHECK(!takeVoice(id,2500));
+    armVoice(id,1000);
+    CHECK(!takeVoice(id,2501));
+    CHECK(!takeVoice(id,1001));
+    armVoice(0,0);
+}
+static void testVolumeBounds(void) {
+    enabled=status=1;
+    onConnect(session,a,18,345,0,0,1,80);
+    onConnect(session,b,18,345,0,0,1,100);
+    openCard(a);
+    CHECK(equal(output[1],80) && equal(output[2],20));
+    run("90");
+    CHECK(equal(output[2],90));
+    int prev=calls;
+    run("91"); run("9x");
+    CHECK(calls==prev && equal(output[2],90));
+    run("0");
+    CHECK(equal(output[1],80) && !output[2]);
+    // A disconnected non-target must not end focus. Rejoining uses its
+    // new base gain, rather than a previously attenuated value.
+    onDisconnect(session,b,18);
+    CHECK(marker==parse(a,18));
+    onConnect(session,b,18,345,0,0,1,65);
+    CHECK(!output[2]);
+    run("-");
+    CHECK(equal(output[1],80) && equal(output[2],65));
+    sunbird_native_unload();
+    CHECK(!enabled && !marker && participant(parse(a,18))<0);
+}
 void mainCRTStartup(void) {
+    testSignatureGuard();
+    testVoiceArm();
     CHECK(!parse(a,14) && !parse("18446744073709551616",20));
+    CHECK(!parse(0,18) && !parse("11111111111111x111",18));
+    CHECK(!parse("000000000000000000",18) && !parse("111111111111111111111",21));
     CHECK(parse("18446744073709551615",20)==~(usize)0);
     CHECK(parse("00111111111111111111",20)==parse(a,18));
     enabled=status=1;
@@ -188,6 +249,7 @@ void mainCRTStartup(void) {
     renderCard(card,b); run("?"); CHECK(marker==parse(b,18));
     sunbird_native_unload();
     CHECK(!enabled && !marker && equal(output[2],110) && equal(output[1],80));
+    testVolumeBounds();
     svgNew=fakeNew;
     svgPath=fakePath;
     svgIntoAny=fakeSvgAny;
