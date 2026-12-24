@@ -1,55 +1,35 @@
-# focusVC for Sunbird
+# focusVC
 
-Open someone's profile from the voice list to hear them over the rest of the call. Close the profile to restore everyone's volume. Only your local mix changes.
+Hear one person more clearly in a Discord voice channel. Open their profile from the voice list to lower everyone else to 20% of their usual volume. Close the profile to restore your mix.
 
-**Experimental · Windows x64 · Discord Phoenix 2.0.101652 · Sunbird native ABI v1**
+For [Sunbird](https://sunbird.tools/) on Windows x64, with Discord Phoenix 2.0.101652.
 
-## Install with updates
+## Install
 
-Paste this repository into Sunbird's plugin repository settings.
+In **Settings → Sunbird → Plugins**, choose **Install Plugin from URL** and paste this link.
 
 ```text
-https://github.com/Aztilux/FocusVC
+https://raw.githubusercontent.com/Aztilux/FocusVC/main/publish/focusVC.js
 ```
 
-Sunbird reads the latest GitHub Release's `external.json`. The plugin and DLL are pinned to that release.
+Click **Install Plugin**, then enable **focusVC**. Review the native code prompt before approving it. The DLL runs with the same permissions as Discord.
 
-1. If you have a manual installation, close Phoenix and move `plugins/focusVC.js` outside the plugins folder as a backup. Restart Phoenix.
-2. Add the URL above as a repository, then install **focusVC** from that repository. Enable it before joining a call.
-3. Review the native code permission. The DLL runs with the client's privileges. Only enable it if you trust the publisher.
-4. Keep automatic updates enabled in Sunbird. On startup, Sunbird checks the repository for newer versions. You may need to approve native code again after an update.
+On first use, Sunbird downloads the matching DLL from [GitHub Releases](https://github.com/Aztilux/FocusVC/releases), verifies its SHA-256 and caches it. You only need to install the JS.
 
-The index pins the script's SHA-256 digest. The script pins the DLL's digest. If either download fails verification just after an update, wait for GitHub's cache to refresh and try again.
+For repository updates, add `Aztilux/FocusVC` under **Plugin Repositories** instead. Choose one installation method.
 
-## Use focusVC
+## Usage
 
-Click a participant's name or avatar in the call. Green headphones should appear beside their name. Opening a profile from a DM or the server member list should leave audio unchanged.
+Click a name or avatar in the voice channel. Green headphones mark the person in focus. Profiles opened from DMs or the server member list leave your audio alone.
 
-| Control | Effect |
-| --- | --- |
-| Other voices (%) | Defaults to 20% of each person's own volume. Choose 0% to hear only the selected person. |
-| Play a sound when focus starts or ends | Toggle both cues. |
-| Restore volumes | End focus without closing the profile. The shortcut is **Ctrl + Alt + F** with Discord in the foreground. |
-| Check audio | Show engine status and anonymous event counts. |
+- **Other voices** sets how much of each person's volume you hear. Set it to 0% to hear only the selected person.
+- **Play a sound** toggles the cues when focus starts and ends.
+- **Ctrl + Alt + F** restores your mix without closing the profile.
 
-Discord's sliders keep showing the original levels. If you adjust one during focus, the new value is restored when focus ends. Disconnecting the selected participant or disabling the plugin also restores volume.
+If you hear no change, join a call and select **Check audio** in the plugin settings. If the engine is still waiting, rejoin with focusVC enabled.
 
-## Troubleshooting
+## Build
 
-Test in a casual call with two other people. Open and close a profile from the call, then open the same person's profile from a DM. Choose **Check audio**.
+Run `./build.ps1` on Windows x64 with LLVM, Node.js and PowerShell. The build runs the tests and writes the release files to `build/release/`. The root `focusVC.js` is the source template.
 
-- If the engine is waiting or **Voices** stays at zero, rejoin with focusVC enabled. Adjusting a participant's volume can also register them.
-- If **Profiles** increases but **Voice clicks** and **Voice cards** stay at zero, the voice interaction was missed. If audio stays reduced after closing the profile, check **Closes** and press **Ctrl + Alt + F**.
-- Report the counters, Phoenix version, icon and sound behavior. Leave out personal identifiers. Incompatible builds are rejected. Keep those checks enabled.
-
-## Manual installation and removal
-
-Download the Windows x64 ZIP from [Releases](https://github.com/Aztilux/FocusVC/releases/latest). Close Phoenix and copy its `native` and `plugins` folders into `%LOCALAPPDATA%\DiscordPhoenix\sunbird`. Keep the long DLL filename. Manual copies do not register an update source.
-
-To uninstall, disable focusVC, close Phoenix and remove `plugins/focusVC.js`. Its cached library is `native/<sha256>.dll`, where the digest comes from the script. Leave other libraries intact.
-
-## Development
-
-On Windows x64 with Node.js, PowerShell and LLVM, run `./build.ps1 -LLVM 'C:\Program Files\LLVM\bin'`. This builds the DLL, runs the native and JavaScript tests and creates the four release files in `build/release`. The root script is a template. Install only the generated script.
-
-Push to `main` to build and publish a new version. Increment `@version` in `focusVC.js` before releasing changes. Existing releases are never overwritten.
+For a new release, bump `@version` in the template and push to `main`. Once GitHub Actions publishes the release, copy its exact `focusVC.js` asset into `publish/` and commit it. The DLL digest must match the published build.

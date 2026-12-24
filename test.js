@@ -11,7 +11,8 @@ const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dist,"
 assert(js.includes(hash));
 assert(!/showFloatingPanel|addMenuAction|addAccountButton|phoenix\.fetch|https?:\/\/127\.|require\(|oauth2|discord-ipc|SET_USER_VOICE_SETTINGS/i.test(js));
 
-async function simulate() {
+async function simulate(script = js, expectedVersion = version, expectedHash = hash) {
+  let loads = 0;
   let selected = "", registration, shortcut, settings, resume, unload, reset, volume;
   const updates=[], toasts=[], sounds=[];
   const opts={percent:20,sound:true};
@@ -22,7 +23,12 @@ async function simulate() {
       addShortcut(s) { shortcut=s; }, toast(msg) { toasts.push(msg); }
     },
     native:{
-      async load(url,digest) { assert.equal(url,"https://github.com/Aztilux/FocusVC/releases/download/v"+version+"/focusVC.dll"); assert.equal(digest,hash); return 0; },
+      async load(url,digest) {
+        loads++;
+        assert.equal(url,"https://github.com/Aztilux/FocusVC/releases/download/v"+expectedVersion+"/focusVC.dll");
+        assert.equal(digest,expectedHash);
+        return 0;
+      },
       call(id,name,cmd) {
         assert.equal(id,0);
         assert.equal(name,"focus");
@@ -37,9 +43,10 @@ async function simulate() {
     onAccountSwitch(fn) { reset=fn; },
     onUnload(fn) { unload=fn; }
   };
-  vm.runInNewContext(js,{phoenix});
+  vm.runInNewContext(script,{phoenix});
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   await tick();
+  assert.equal(loads,1);
   assert.equal(volume,20);
   assert.deepEqual(Object.values(settings).map(s=>s.title),["Other voices (%)","Play a sound when focus starts or ends","Restore volumes (Ctrl + Alt + F)","Check audio"]);
   assert(shortcut.key==="f" && shortcut.ctrl && shortcut.alt);
@@ -137,7 +144,14 @@ function checkImage(file,kind,stamp,size) {
   }
   console.log("OK: verified "+path.basename(file)+" signatures and "+(kind==="media"?"voice interface":"profile and name call sites"));
 }
-simulate().then(()=>{
+const direct = fs.readFileSync(path.join(__dirname,"publish","focusVC.js"),"utf8");
+const directVersion = direct.match(/^\/\/ @version (\d+\.\d+\.\d+)$/m)[1];
+const directHash = direct.match(/const sha256 = "([a-f0-9]{64})";/)[1];
+assert.match(direct, /^\/\/ @permissions native$/m);
+assert(!direct.includes("__DLL_HASH__") && !direct.includes("__VERSION__"));
+assert(fs.readFileSync("README.md","utf8").includes("https://raw.githubusercontent.com/Aztilux/FocusVC/main/publish/focusVC.js"));
+Promise.all([simulate(),simulate(direct,directVersion,directHash)]).then(()=>{
+  console.log("OK: build and direct install request their matching native library");
   const file=process.argv[2] || path.join(process.env.USERPROFILE||".","AppData/Local/DiscordPhoenix/app/Discord.exe");
   if(fs.existsSync(file)) {
     checkImage(file,"desktop",1928212024,535044096);
