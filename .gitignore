@@ -1,0 +1,19 @@
+# Generated packages, intermediate files and local test installations
+/build/
+/focusVC*.zip
+/*.bundle
+
+# Local checkout of Sunbird for reference
+/sunbird-main/
+
+# Editor and OS files
+/.vs/
+/.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store
+/docs
+/Install.cmd
+/Instalar.cmd
+/focusVC.dll
+/external.json
