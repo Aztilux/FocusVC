@@ -12,7 +12,7 @@
   const options = p.settings.define({
     percent: {
       type: "slider", title: "Other voices (%)", default: 20, min: 0, max: 90, step: 5,
-      description: "Percentage of each person's usual volume while focused. Set to 0 to hear only the selected person.",
+      description: "Percentage of each person’s usual volume while focused. Set to 0 to hear only the selected person.",
       onChange(value) { if (library !== undefined) sync(String(Math.round(value))); }
     },
     sound: { type: "switch", title: "Play a sound when focus starts or ends", default: true },

@@ -2,7 +2,7 @@
 
 Open someone's profile from the voice list to hear them over the rest of the call. Close the profile to restore everyone's volume. Only your local mix changes.
 
-**Experimental � Windows x64 � Discord Phoenix 2.0.101652 � Sunbird native ABI v1**
+**Experimental · Windows x64 · Discord Phoenix 2.0.101652 · Sunbird native ABI v1**
 
 ## Install with updates
 
