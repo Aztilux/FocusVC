@@ -14,20 +14,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Verify the direct install against its published release
+      - name: Verify the root installation script
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $js = Get-Content publish/focusVC.js -Raw
-          if ($js -notmatch '(?m)^// @version (\d+\.\d+\.\d+)\r?$') { throw 'Missing published version' }
+          $js = Get-Content focusVC.js -Raw
+          if ($js -notmatch '(?m)^// @version (\d+\.\d+\.\d+)\r?$') { throw 'Missing released version' }
           $tag = "v$($Matches[1])"
-          gh release download $tag --repo Aztilux/FocusVC --pattern focusVC.js --pattern focusVC.dll --dir published
+          gh release download $tag --repo Aztilux/FocusVC --pattern focusVC.js --pattern focusVC.dll --pattern external.json --dir published-root
           if ($LASTEXITCODE) { throw 'Could not download the release' }
-          if ((Get-FileHash publish/focusVC.js).Hash -ne (Get-FileHash published/focusVC.js).Hash) {
-            throw 'The direct install must match the released JS byte for byte'
-          }
-          $hash = (Get-FileHash published/focusVC.dll).Hash.ToLowerInvariant()
-          if (!$js.Contains($hash)) { throw 'The direct install does not pin the released DLL' }
+          node verify-release.js published-root focusVC.js
+          if ($LASTEXITCODE) { throw 'Root installation script differs from the release' }
       - name: Compile, test and package
         run: ./build.ps1 -LLVM 'C:\Program Files\LLVM\bin'
       - uses: actions/upload-artifact@v4
@@ -41,7 +38,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: focusvc-publish
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           name: focusVC
@@ -51,10 +57,52 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          node verify-release.js dist
           version=$(jq -er '.[0].version' dist/external.json)
           tag="v$version"
+          latest=$(gh release view --json tagName --jq .tagName)
+          node -e 'const {compareVersions}=require("./verify-release.js"); if(compareVersions(process.argv[1],process.argv[2])<0) throw Error("Source version is older than the latest published release")' "$version" "${latest#v}"
           if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Release $tag already exists"
+            if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+              echo "::error::Release $tag is still a draft; review it before publishing again."
+              exit 1
+            fi
+            # Compare the inputs, not a local rebuild's compiler-dependent binary.
+            if ! git diff --quiet "$tag" "$GITHUB_SHA" -- src/focusVC.js native/voice.c native/kernel32.def native/winmm.def build.ps1 package.ps1; then
+              echo "::error::Release $tag already exists with different build inputs. Bump @version in src/focusVC.js before publishing."
+              exit 1
+            fi
+            echo "Release $tag already exists and its build inputs are unchanged. Nothing to publish."
+          else
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo "::error::Tag $tag exists without a published release. Review it before continuing."
+              exit 1
+            fi
+            gh release create "$tag" --target "$GITHUB_SHA" --latest --title "focusVC $tag" --notes "In Sunbird, add Aztilux/FocusVC as a plugin repository or install https://raw.githubusercontent.com/Aztilux/FocusVC/main/focusVC.js from a URL. Enable the plugin to load the matching DLL." "dist/focusVC.js" "dist/focusVC.dll" "dist/external.json" "dist/focusVC-$version-Windows-x64.zip"
+          fi
+      - name: Update the root installation script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          gh release download "$tag" --pattern focusVC.js --pattern focusVC.dll --pattern external.json --dir published
+          node verify-release.js published
+
+          # Publish only the already released JS, on top of the current main.
+          # Never force-push or rewrite another user's commits.
+          git fetch origin refs/heads/main:refs/remotes/origin/main
+          git checkout -B main origin/main
+          cp published/focusVC.js focusVC.js
+          node verify-release.js published focusVC.js
+          if git diff --quiet -- focusVC.js; then
+            echo "Root installation script is already up to date."
             exit 0
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "focusVC $tag" --notes "In Sunbird, use Add Repository with Aztilux/FocusVC, or install the attached focusVC.js from a file. Enable the plugin to load the matching DLL." dist/*
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- focusVC.js
+          git commit -m "Update root installation script to $tag"
+          git push origin HEAD:main

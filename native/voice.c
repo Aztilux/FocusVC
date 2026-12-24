@@ -132,7 +132,13 @@ static void requestFocus(usize owner,usize id) {
     focusOwner=owner;
     requested=id;
     changed=1;
+    // The voice row can render before the plugin thread consumes the request.
+    STORE(marker,id);
 }
+static void redrawMarker(usize before) {
+    if (before!=LOAD(marker) && redraw) redraw(context);
+}
+static usize activeId(void) { return selected<0 ? 0 : voices[selected].id; }
 static usize parse(const char *id,usize len) {
     if (!id || len<15 || len>20) return 0;
     usize n=0;
@@ -154,7 +160,6 @@ static void choose(int next,u32 amount) {
     u32 previous=percent;
     selected=next;
     percent=amount;
-    STORE(marker,next<0 ? 0 : voices[next].id);
     for (int i=0;i<LIMIT;++i) {
         Voice *v=&voices[i];
         if (!v->connection || !v->base) continue;
@@ -201,26 +206,36 @@ static void onVolume(void *c,const char *id,usize n,float gain) {
 static int participant(usize id);
 static void onDisconnect(void *c,const char *digits,usize n) {
     AcquireSRWLockExclusive(&guard);
+    usize before=LOAD(marker);
     int i=find(c,parse(digits,n));
     if (i>=0 && enabled) {
-        if (selected==i) choose(-1,percent);
+        if (selected==i) {
+            choose(-1,percent);
+            if (requested==voices[i].id) requestFocus(0,0);
+        }
         voices[i].connection=0;
         if (requested==voices[i].id && participant(requested)<0) requestFocus(0,0);
         if (lastProfile==voices[i].id) lastProfile=0;
     }
     ReleaseSRWLockExclusive(&guard);
     LOAD(disconnectOriginal)(c,digits,n);
+    redrawMarker(before);
 }
 static void onDrop(void *c) {
     AcquireSRWLockExclusive(&guard);
+    usize before=LOAD(marker);
     for (int i=0;i<LIMIT;i++) if (voices[i].connection==c) {
-        if (selected==i) { selected=-1; STORE(marker,0); }
+        if (selected==i) {
+            selected=-1;
+            if (requested==voices[i].id) requestFocus(0,0);
+        }
         if (lastProfile==voices[i].id) lastProfile=0;
         voices[i].connection=0;
     }
     if (requested && participant(requested)<0) requestFocus(0,0);
     ReleaseSRWLockExclusive(&guard);
     LOAD(dropOriginal)(c);
+    redrawMarker(before);
 }
 static int participant(usize id) {
     int best=-1, size=0;
@@ -271,6 +286,7 @@ static Profile profileOriginal;
 static Drop profileDropOriginal;
 static void onProfileDrop(void *owner) {
     AcquireSRWLockExclusive(&guard);
+    usize before=LOAD(marker);
     if (enabled) {
         if (lastOwner==(usize)owner) lastOwner=lastProfile=0;
         if (focusOwner==(usize)owner) {
@@ -281,10 +297,12 @@ static void onProfileDrop(void *owner) {
     }
     ReleaseSRWLockExclusive(&guard);
     LOAD(profileDropOriginal)(owner);
+    redrawMarker(before);
 }
 static void *onProfile(void *out,const u8 *owner,void *a,void *b,void *c) {
     usize id=*(const usize *)(owner+0x22e8);
     AcquireSRWLockExclusive(&guard);
+    usize before=LOAD(marker);
     if (enabled && id) {
         int fresh=id!=lastProfile || (usize)owner!=lastOwner;
         if (fresh) {
@@ -297,7 +315,9 @@ static void *onProfile(void *out,const u8 *owner,void *a,void *b,void *c) {
         else if (fresh && focusOwner==(usize)owner && requested!=id) requestFocus(0,0);
     }
     ReleaseSRWLockExclusive(&guard);
-    return LOAD(profileOriginal)(out,owner,a,b,c);
+    void *result=LOAD(profileOriginal)(out,owner,a,b,c);
+    redrawMarker(before);
+    return result;
 }
 
 // Insert a real GPUI SVG immediately before the existing name leaf, in its
@@ -381,16 +401,19 @@ static void *onRow(void *out,usize id,usize a,usize b,void *name,u8 d,u8 e,u32 f
     return result;
 }
 
-// A short rising two-note cue. Keep the samples alive for async playback.
+// Reuse the existing notification samples in opposite order on exit.
+// Keep both buffers alive for independent asynchronous playback.
 #define SAMPLES 2880
-static struct {
+typedef struct {
     u32 riff,size,wave,fmt,fmtSize;
     unsigned short format,channels;
     u32 rate,bytes;
     unsigned short align,bits;
     u32 data,dataSize;
     short sample[SAMPLES];
-} cue={0x46464952,36+SAMPLES*2,0x45564157,0x20746d66,16,1,1,24000,48000,2,16,0x61746164,SAMPLES*2,{0}};
+} Cue;
+#define CUE_HEADER {0x46464952,36+SAMPLES*2,0x45564157,0x20746d66,16,1,1,24000,48000,2,16,0x61746164,SAMPLES*2,{0}}
+static Cue cue=CUE_HEADER, exitCue=CUE_HEADER;
 static void makeCue(void) {
     static int ready;
     if (ready) return;
@@ -403,7 +426,11 @@ static void makeCue(void) {
             x+=w*y; y-=w*x;
         }
     }
+    for (int i=0;i<SAMPLES;i++) exitCue.sample[i]=cue.sample[(i+SAMPLES/2)%SAMPLES];
     ready=1;
+}
+static const Cue *soundCue(char command) {
+    return command=='s' ? &cue : &exitCue;
 }
 static int status;
 #define ATTACH(mod,sites,k,target,original) \
@@ -458,6 +485,7 @@ EXPORT int sunbird_native_init(const Sunbird *api) {
 }
 static void reset(void) {
     choose(-1,20);
+    STORE(marker,0);
     for (int i=0;i<LIMIT;i++) voices[i].connection=0;
     requested=focusOwner=lastProfile=lastOwner=profileCount=closeCount=voiceClicks=voiceCards=0;
     armVoice(0,0);
@@ -466,9 +494,11 @@ static void reset(void) {
 }
 EXPORT void sunbird_native_unload(void) {
     AcquireSRWLockExclusive(&guard);
+    usize before=LOAD(marker);
     enabled=0;
     reset();
     ReleaseSRWLockExclusive(&guard);
+    redrawMarker(before);
 }
 static u32 decimal(char *dst,usize value) {
     if (value<10) { dst[0]=(char)('0'+value); return 1; }
@@ -486,9 +516,9 @@ EXPORT void focus(const char *arg,usize n,Reply reply,void *slot) {
     AcquireSRWLockExclusive(&guard);
     usize before=LOAD(marker);
     if (enabled && n) {
-        if (*arg=='-') { requested=focusOwner=0; armVoice(0,0); changed=0; choose(-1,percent); }
+        if (*arg=='-') { requestFocus(0,0); armVoice(0,0); changed=0; choose(-1,percent); }
         else if (*arg=='!') reset();
-        else if (*arg=='s') sound=selected>=0 && requested==before;
+        else if (*arg=='s') sound=selected>=0 && requested==activeId();
         else if (*arg=='e') sound=selected<0;
         else if (*arg=='?' && changed) {
             int target=requested ? participant(requested) : -1;
@@ -500,7 +530,7 @@ EXPORT void focus(const char *arg,usize n,Reply reply,void *slot) {
             if (v<=90) choose(selected,v);
         }
     }
-    usize after=LOAD(marker);
+    usize after=activeId();
     if (after) len=decimal(result,after);
     result[len++]=',';
     len+=decimal(result+len,status);
@@ -517,9 +547,7 @@ EXPORT void focus(const char *arg,usize n,Reply reply,void *slot) {
     result[len++]=',';
     len+=decimal(result+len,voiceCards);
     ReleaseSRWLockExclusive(&guard);
-    if (before!=after && redraw) redraw(context);
-    // Reuse the bundled cue for the exit as well; async playback may replace
-    // an unfinished start cue when the profile is closed very quickly.
-    if (sound) PlaySoundW((const unsigned short *)&cue,0,0x7);
+    redrawMarker(before);
+    if (sound) PlaySoundW((const unsigned short *)soundCue(*arg),0,0x7);
     reply(slot,result,len);
 }

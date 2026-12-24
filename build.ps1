@@ -1,4 +1,4 @@
-param([string]$LLVM = $env:LLVM_BIN)
+param([string]$LLVM = $env:LLVM_BIN, [string]$OutputDirectory = 'build/release')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if (!$LLVM) { $LLVM = Split-Path (Get-Command clang.exe).Source }
@@ -18,4 +18,4 @@ Invoke-FocusTool $lld @('-flavor','link','/subsystem:console','/entry:mainCRTSta
 Invoke-FocusTool '.\build\test.exe' @()
 Invoke-FocusTool $lld @('-flavor','link','/dll','/noentry','/nodefaultlib','/dynamicbase','/nxcompat','/timestamp:0','/out:build\focusVC.dll','build\voice.obj','build\kernel32.lib','build\winmm.lib')
 
-& "$PSScriptRoot/package.ps1"
+& "$PSScriptRoot/package.ps1" -OutputDirectory $OutputDirectory

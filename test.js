@@ -2,16 +2,24 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const crypto = require("node:crypto");
 const path = require("node:path");
-const dist = path.join(__dirname, "build", "release");
-const js = fs.readFileSync(path.join(dist, "focusVC.js"), "utf8");
-const version = js.match(/^\/\/ @version (.+)$/m)[1];
-const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dist,"focusVC.dll"))).digest("hex");
-assert(js.includes(hash));
+const {verifyRelease, verifyScript, versionOf, compareVersions} = require("./verify-release.js");
+const args = process.argv.slice(2);
+const dist = args[0] === "--release-dir" ? path.resolve(args.splice(0,2)[1]) : path.join(__dirname, "build", "release");
+const {script: js, version, hash} = verifyRelease(dist);
+const template = fs.readFileSync(path.join(__dirname,"src","focusVC.js"),"utf8").replace(/\r\n/g,"\n");
+assert.equal(versionOf(template), version);
+assert.equal(js, template.replaceAll("__DLL_HASH__",hash).replaceAll("__VERSION__",version));
+assert.equal(compareVersions("0.3.10", "0.3.9"), 1);
+assert.equal(compareVersions("0.3.5", "0.3.5"), 0);
+assert.equal(compareVersions("0.3.5", "0.4.0"), -1);
+assert.throws(()=>compareVersions("0.03.5", "0.3.4"));
+assert.throws(()=>verifyScript(template));
+assert.throws(()=>verifyScript(js.replace(`const version = "${version}";`, 'const version = "999.999.999";')));
+assert.throws(()=>verifyScript(js.replace(hash,"not-a-hash")));
 assert(!/showFloatingPanel|addMenuAction|addAccountButton|phoenix\.fetch|https?:\/\/127\.|require\(|oauth2|discord-ipc|SET_USER_VOICE_SETTINGS/i.test(js));
 
-async function simulate(script = js, expectedVersion = version, expectedHash = hash) {
+async function simulate() {
   let loads = 0;
   let selected = "", registration, shortcut, settings, resume, unload, reset, volume;
   const updates=[], toasts=[], sounds=[];
@@ -25,8 +33,8 @@ async function simulate(script = js, expectedVersion = version, expectedHash = h
     native:{
       async load(url,digest) {
         loads++;
-        assert.equal(url,"https://github.com/Aztilux/FocusVC/releases/download/v"+expectedVersion+"/focusVC.dll");
-        assert.equal(digest,expectedHash);
+        assert.equal(url,"https://github.com/Aztilux/FocusVC/releases/download/v"+version+"/focusVC.dll");
+        assert.equal(digest,hash);
         return 0;
       },
       call(id,name,cmd) {
@@ -39,11 +47,14 @@ async function simulate(script = js, expectedVersion = version, expectedHash = h
         return selected+",1,3,7,2,4,1";
       }
     },
-    sleep() { return new Promise(resolve=>{ resume=resolve; }); },
+    sleep(ms) {
+      assert.equal(ms, 20);
+      return new Promise(resolve=>{ resume=resolve; });
+    },
     onAccountSwitch(fn) { reset=fn; },
     onUnload(fn) { unload=fn; }
   };
-  vm.runInNewContext(script,{phoenix});
+  vm.runInNewContext(js,{phoenix});
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   await tick();
   assert.equal(loads,1);
@@ -62,7 +73,7 @@ async function simulate(script = js, expectedVersion = version, expectedHash = h
   selected=a; resume(); await tick();
   selected=b; resume(); await tick();
   assert.deepEqual(sounds,[a,"end",a,b]);
-  assert.deepEqual(updates,[a,a,a,a,b]);
+  assert.deepEqual(updates,[undefined,undefined,undefined,undefined]);
   shortcut.run();
   assert.equal(selected,"");
   assert.deepEqual(sounds,[a,"end",a,b,"end"]);
@@ -80,6 +91,38 @@ async function simulate(script = js, expectedVersion = version, expectedHash = h
   unload(); resume(); await tick();
   assert.equal(selected,"");
   console.log("OK: no panel, focus, cue deduplication, mute, restore, diagnostics and unload");
+}
+async function simulateProblem({native, sticky, legacy = false}) {
+  let settings, unload, dismissals = 0;
+  const toasts=[], notices=[];
+  const phoenix = {
+    settings:{define(schema) { settings=schema; return {percent:20,sound:true}; }},
+    ui:{toast(message) { toasts.push(message); }},
+    native,
+    onUnload(fn) { unload=fn; }
+  };
+  if (!legacy) phoenix.ui.notify = notice => {
+    notices.push(notice);
+    return () => { dismissals++; };
+  };
+  vm.runInNewContext(js,{phoenix});
+  await new Promise(resolve=>setImmediate(resolve));
+  if (sticky && !legacy) {
+    assert.equal(toasts.length,0);
+    assert.equal(notices.length,1);
+    assert.equal(notices[0].durationMs,0);
+    assert.match(notices[0].body,/Allow native code/);
+    settings.check.onPress();
+    assert.equal(notices.length,2);
+    assert.equal(dismissals,1,"Check audio replaces the previous warning");
+    unload();
+    assert.equal(dismissals,2,"Unload dismisses the warning");
+  } else {
+    assert.equal(notices.length,0);
+    assert.equal(toasts.length,1);
+    assert.match(toasts[0],sticky ? /Allow native code/ : new RegExp(version.replaceAll(".","\\.")));
+    unload();
+  }
 }
 function checkImage(file,kind,stamp,size) {
   const image=fs.readFileSync(file);
@@ -144,25 +187,25 @@ function checkImage(file,kind,stamp,size) {
   }
   console.log("OK: verified "+path.basename(file)+" signatures and "+(kind==="media"?"voice interface":"profile and name call sites"));
 }
-const direct = fs.readFileSync(path.join(__dirname,"publish","focusVC.js"),"utf8");
-const directVersion = direct.match(/^\/\/ @version (\d+\.\d+\.\d+)$/m)[1];
-const directHash = direct.match(/const sha256 = "([a-f0-9]{64})";/)[1];
-assert.match(direct, /^\/\/ @permissions native$/m);
-assert(!direct.includes("__DLL_HASH__") && !direct.includes("__VERSION__"));
-assert(fs.readFileSync("README.md","utf8").includes("https://raw.githubusercontent.com/Aztilux/FocusVC/main/publish/focusVC.js"));
-Promise.all([simulate(),simulate(direct,directVersion,directHash)]).then(()=>{
-  console.log("OK: build and direct install request their matching native library");
-  const file=process.argv[2] || path.join(process.env.USERPROFILE||".","AppData/Local/DiscordPhoenix/app/Discord.exe");
+const installUrl = "https://raw.githubusercontent.com/Aztilux/FocusVC/main/focusVC.js";
+const root = verifyScript(fs.readFileSync(path.join(__dirname,"focusVC.js"),"utf8"));
+assert(compareVersions(version,root.version)>=0,"The published root JS must not be newer than the source");
+assert(fs.readFileSync("README.md","utf8").includes(installUrl));
+assert(fs.readFileSync("RELEASING.md","utf8").includes(installUrl));
+const rejection = message => ({load: async()=>{ throw Error(message); }, call(){ assert.fail("No library loaded"); }});
+Promise.all([
+  simulate(),
+  simulateProblem({sticky:true}),
+  simulateProblem({native:rejection("the user hasn't allowed this library yet"),sticky:true}),
+  simulateProblem({native:rejection("waiting for the user to allow native code"),sticky:true}),
+  simulateProblem({native:rejection("download failed"),sticky:false}),
+  simulateProblem({sticky:true,legacy:true})
+]).then(()=>{
+  console.log("OK: persistent native permission warning, error fallback and versioned install");
+  const file=args[0] || path.join(process.env.USERPROFILE||".","AppData/Local/DiscordPhoenix/app/Discord.exe");
   if(fs.existsSync(file)) {
     checkImage(file,"desktop",1928212024,535044096);
     checkImage(path.join(path.dirname(file),"discord_media_core.dll"),"media",3930042318,87318528);
-  } else if(process.argv[2]) throw Error("Discord executable not found");
+  } else if(args[0]) throw Error("Discord executable not found");
   else console.log("Skipped image check: no local Phoenix build");
 }).catch(e=>{ console.error(e); process.exitCode=1; });
-const [entry] = JSON.parse(fs.readFileSync(path.join(dist,"external.json"),"utf8"));
-assert.equal(entry.name, "focusVC");
-assert.equal(entry.url, "https://github.com/Aztilux/FocusVC/releases/download/v"+version+"/focusVC.js");
-assert.equal(entry.sha256, crypto.createHash("sha256").update(js).digest("hex"));
-for (const key of ["version","description","platform"]) {
-  assert.equal(entry[key], js.split("// @" + key + " ")[1].split("\n")[0].trim());
-}

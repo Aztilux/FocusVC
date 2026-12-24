@@ -9,6 +9,8 @@ static const char a[]="111111111111111111",b[]="222222222222222222",c[]="3333333
 static char session[2];
 static u8 card[0x2800], other[0x2800];
 static int closed;
+static int redraws;
+static void fakeRedraw(usize ctx) { CHECK(ctx==context); redraws++; }
 static void closeProfile(void *owner) {
     CHECK(owner==card || owner==other);
     closed++;
@@ -91,6 +93,7 @@ void mainCRTStartup(void) {
     dropOriginal=drop; profileOriginal=profile;
     profileDropOriginal=closeProfile;
     voiceClickOriginal=fakeClick;
+    redraw=fakeRedraw;
     onConnect(session,a,18,345,0,0,1,80);
     onConnect(session,b,18,345,0,0,1,110);
     onConnect(session+1,a,18,345,0,0,1,77);
@@ -101,7 +104,12 @@ void mainCRTStartup(void) {
     clickVoice(a,2,1); renderCard(other,a); run("?"); CHECK(!marker);
     clickVoice(a,0,2); renderCard(other,a); run("?"); CHECK(!marker);
     armVoice(parse(a,18),GetTickCount64()-ARM_MS-1); renderCard(other,a); run("?"); CHECK(!marker);
-    openCard(a);
+    // The marker and redraw must happen in the profile hook, not on poll.
+    clickVoice(a,0,1);
+    renderCard(card,a);
+    CHECK(marker==parse(a,18) && redraws==1 && selected<0);
+    CHECK(equal(output[2],110));
+    run("?");
     CHECK(answer[0]=='1' && equal(output[1],80) && equal(output[2],22) && equal(output[4],77));
     int prev=calls;
     openCard(a); openCard(a);
@@ -112,6 +120,7 @@ void mainCRTStartup(void) {
     CHECK(equal(output[2],10));
     // Closing restores the latest individual levels, even on a reused view.
     onProfileDrop(card);
+    CHECK(!marker && redraws==2 && selected>=0);
     run("?");
     CHECK(!marker && answer[0]==',' && equal(output[2],50) && equal(output[3],60) && closeCount==1);
     prev=calls;
@@ -123,7 +132,9 @@ void mainCRTStartup(void) {
     CHECK(marker==parse(a,18) && equal(output[2],10));
     // The old view can be released after the new one has opened.
     clickVoice(b,0,1); renderCard(other,b);
+    CHECK(marker==parse(b,18) && activeId()==parse(a,18));
     onProfileDrop(card);
+    CHECK(marker==parse(b,18));
     run("?");
     CHECK(marker==parse(b,18) && equal(output[1],16));
     clickVoice(b,0,1); renderCard(card,b);
@@ -187,5 +198,8 @@ void mainCRTStartup(void) {
     CHECK(pushes==1 && rowStyle[633]==4 && *(usize *)(rowStyle+440)==remLength(4));
     makeCue();
     CHECK(sizeof(cue)==44+SAMPLES*2 && !cue.sample[0] && cue.sample[140] && !cue.sample[SAMPLES-1]);
+    CHECK(soundCue('s')==&cue && soundCue('e')==&exitCue);
+    CHECK(exitCue.rate==cue.rate && exitCue.dataSize==cue.dataSize && exitCue.sample[140]!=cue.sample[140]);
+    for (int i=0;i<SAMPLES;i++) CHECK(exitCue.sample[i]==cue.sample[(i+SAMPLES/2)%SAMPLES]);
     ExitProcess(0);
 }

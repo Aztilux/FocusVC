@@ -7,12 +7,12 @@
 
 (() => {
   const p = phoenix, ui = p.ui;
-  const sha256 = "__DLL_HASH__";
+  const sha256 = "87a4fa551a8b04e5562c8d18ac5f6fe5a9b31e6addb05cdd69bcc44539e068a8";
   let library, closed = false, active = "", problem = "Starting the audio engine.";
   const options = p.settings.define({
     percent: {
       type: "slider", title: "Other voices (%)", default: 20, min: 0, max: 90, step: 5,
-      description: "Percentage of each person’s usual volume while focused. Set to 0 to hear only the selected person.",
+      description: "Percentage of each person's usual volume while focused. Set to 0 to hear only the selected person.",
       onChange(value) { if (library !== undefined) sync(String(Math.round(value))); }
     },
     sound: { type: "switch", title: "Play a sound when focus starts or ends", default: true },
@@ -72,7 +72,7 @@
     }
     try {
       // Sunbird checks the DLL against the pinned digest before loading it.
-      const id = await p.native.load("https://github.com/Aztilux/FocusVC/releases/download/v__VERSION__/focusVC.dll", sha256);
+      const id = await p.native.load("https://github.com/Aztilux/FocusVC/releases/download/v0.3.4/focusVC.dll", sha256);
       if (closed) return;
       library = id;
       sync(String(Math.round(options.percent)));
