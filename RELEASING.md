@@ -35,7 +35,18 @@ For another local build of the same version (for example, if the previous ZIP is
 
 - Pull requests: verify the root JS against its published release, compile, test, verify the release files, and upload an artifact; do not publish.
 - Pushes to `main` and manual runs on `main`: run those checks, then verify the release artifact again. Publish a new, higher version with a Git tag and the four assets. If its release already exists with the same build inputs, skip creation. If build inputs differ, fail and ask for a version bump rather than silently ignoring changes or overwriting files.
+- For each new release, `scripts/release-notes.js` generates installation instructions, describes the assets, and lists commits between the previous published tag and the release target. Commit hashes link to GitHub and the full comparison is included. Only the automated root installation-script sync commits are omitted. Asset display labels identify the JS to import; asset file names and download URLs stay unchanged.
 - After publication, download and verify the actual released files, then use a bot commit to replace the root `focusVC.js`. The bot needs write access to `main`; if branch protection blocks the push, the release is still valid, but the root URL is not updated until the workflow is rerun with appropriate permissions.
 - Publishing is serialized to avoid two releases being created concurrently. A source version older than the latest release is rejected.
 
 The installation URL is `https://raw.githubusercontent.com/Aztilux/FocusVC/main/focusVC.js`. That file always contains the last successfully synchronized published script, including its exact DLL digest and release URL. Sunbird's repository installation reads `releases/latest/download/external.json` and does not depend on the synchronization commit. The old `publish/` URL is no longer maintained.
+
+## Previewing the next release notes
+
+After building, run the generator with the previous published tag and the commit you want to release. For example, from PowerShell:
+
+```powershell
+node scripts/release-notes.js build/release v0.3.4 (git rev-parse HEAD)
+```
+
+This prints the notes without creating or changing any release. The target must already be a commit to appear in the changelog.

@@ -79,7 +79,13 @@ jobs:
               echo "::error::Tag $tag exists without a published release. Review it before continuing."
               exit 1
             fi
-            gh release create "$tag" --target "$GITHUB_SHA" --latest --title "focusVC $tag" --notes "In Sunbird, add Aztilux/FocusVC as a plugin repository or install https://raw.githubusercontent.com/Aztilux/FocusVC/main/focusVC.js from a URL. Enable the plugin to load the matching DLL." "dist/focusVC.js" "dist/focusVC.dll" "dist/external.json" "dist/focusVC-$version-Windows-x64.zip"
+            node scripts/release-notes.js dist "$latest" "$GITHUB_SHA" > release-notes.md
+            gh release create "$tag" --target "$GITHUB_SHA" --latest \
+              --title "focusVC $tag" --notes-file release-notes.md \
+              "dist/focusVC.js#focusVC.js (import this file)" \
+              "dist/focusVC.dll#focusVC.dll (native engine)" \
+              "dist/external.json#external.json (repository index)" \
+              "dist/focusVC-$version-Windows-x64.zip#focusVC-$version-Windows-x64.zip (manual package)"
           fi
       - name: Update the root installation script
         env:

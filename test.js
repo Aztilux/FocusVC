@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 const {verifyRelease, verifyScript, versionOf, compareVersions} = require("./verify-release.js");
+const {renderReleaseNotes} = require("./scripts/release-notes.js");
 const args = process.argv.slice(2);
 const dist = args[0] === "--release-dir" ? path.resolve(args.splice(0,2)[1]) : path.join(__dirname, "build", "release");
 const {script: js, version, hash} = verifyRelease(dist);
@@ -192,6 +193,18 @@ const root = verifyScript(fs.readFileSync(path.join(__dirname,"focusVC.js"),"utf
 assert(compareVersions(version,root.version)>=0,"The published root JS must not be newer than the source");
 assert(fs.readFileSync("README.md","utf8").includes(installUrl));
 assert(fs.readFileSync("RELEASING.md","utf8").includes(installUrl));
+const fixtureHash = "a".repeat(40), botHash = "b".repeat(40);
+const notes = renderReleaseNotes({version:"0.3.5",previousTag:"v0.3.4",warning:"Requires native code. Test build.",commits:[
+  {sha:fixtureHash,author:"Developer",subject:"Fix [voice] indicator"},
+  {sha:botHash,author:"github-actions[bot]",subject:"Update root installation script to v0.3.4"}
+]});
+assert(notes.includes(installUrl));
+assert(notes.includes("/releases/download/v0.3.5/focusVC.js"));
+assert(notes.includes("/compare/v0.3.4...v0.3.5"));
+assert(notes.includes(`/commit/${fixtureHash}`) && notes.includes("Fix \\[voice\\] indicator"));
+assert(!notes.includes(botHash));
+assert(notes.includes("Import only the JS") && notes.includes("vibe-coded"));
+assert.throws(()=>renderReleaseNotes({version:"0.3.4",previousTag:"v0.3.4",warning:"",commits:[]}));
 const rejection = message => ({load: async()=>{ throw Error(message); }, call(){ assert.fail("No library loaded"); }});
 Promise.all([
   simulate(),
