@@ -13,7 +13,13 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 /docs
-/Install.cmd
-/Instalar.cmd
-/focusVC.dll
-/external.json
+
+# Local development tools and settings
+/AGENTS.md
+/skills/
+/.agents/
+/.codex/
+/.idea/
+.env
+.env.*
+!.env.example
